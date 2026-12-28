@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Starloft</title>
+<meta name="claude:search" content="Starloft is a playable orange and white hi-tech arpeggiator synth demo. Pick one of 50 presets, a scale and a key, turn glowing knobs and watch a 32-bar melody fly through a starfield. Includes chaos and surprise controls.">
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#fff8f1;--ink:#4a1c00;--o:#ff6a00;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:500 14px 'Exo 2',sans-serif}
+main{max-width:520px;margin:auto;padding:12px}h1{font-weight:800;font-style:italic;font-size:32px;color:var(--o);text-align:center;margin:4px}
+canvas{width:100%;display:block;border-radius:50% 50% 24px 24px;background:linear-gradient(#ff5500,#ffa63d 60%,#fff3e4);box-shadow:0 0 26px #ff8a2b}
+button,select{font:inherit;color:var(--ink);background:#fff;border:2px solid var(--o);border-radius:22px;padding:9px;min-width:0}
+button.on{background:var(--o);color:#fff;box-shadow:0 0 16px var(--o)}:focus-visible{outline:3px solid var(--ink)}
+.g{display:grid;gap:8px;margin:12px 0;grid-template-columns:1fr 1fr}.knobs{grid-template-columns:repeat(4,1fr);text-align:center;font-size:12px}
+.k{width:60px;height:60px;margin:0 auto 4px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 50%,#ffe3cc);box-shadow:0 0 0 4px var(--o),0 0 18px 6px #ff9a45;position:relative;touch-action:none;cursor:ns-resize}
+.k i{position:absolute;left:28px;top:6px;width:4px;height:22px;background:var(--o);transform-origin:2px 24px;border-radius:2px}
+label{display:grid;gap:3px;font-size:12px}p{font-size:12px}
+</style></head><body><main>
+<h1>Starloft</h1>
+<canvas id="cv" width="600" height="440" role="img" aria-label="Melody flying through space"></canvas>
+<div class="g"><button id="play">Take off</button><button id="sur">Surprise</button><label>Preset<select id="pre"></select></label><label>Scale<select id="sc"></select></label><label>Key and transpose<select id="tr"></select></label><button id="new">New melody</button></div>
+<div class="g knobs" id="knobs"></div>
+<p>Drag a knob up or down. Each melody runs 32 bars.</p>
+</main><script>
+const $=id=>document.getElementById(id),I=n=>Math.random()*n|0;
+const SC={'Phrygian':[0,1,3,5,7,8,10],'Phrygian dominant':[0,1,4,5,7,8,10],'Dorian':[0,2,3,5,7,9,10],'Lydian':[0,2,4,6,7,9,11],'Minor':[0,2,3,5,7,8,10],'Major':[0,2,4,5,7,9,11],'Mixolydian':[0,2,4,5,7,9,10],'Locrian':[0,1,3,5,6,8,10],'Harmonic minor':[0,2,3,5,7,8,11],'Melodic minor':[0,2,3,5,7,9,11],'Hungarian minor':[0,2,3,6,7,8,11],'Double harmonic':[0,1,4,5,7,8,11],'Hirajoshi':[0,2,3,7,8],'Whole tone':[0,2,4,6,8,10]};
+// sound: wave, FM ratio, FM amount, attack, tail, detune
+const SND=[['Glass','sine',3.5,2,.002,.3,0],['Jet','sawtooth',0,0,.005,.15,18],['Pluck','square',0,0,.002,.07,4],['Bell','sine',7,1.2,.002,.7,0],['Silk','triangle',0,0,.04,.45,9],['Acid','sawtooth',1,.6,.002,.12,0],['Crystal','sine',2,3,.002,.2,3],['Vapor','triangle',.5,1,.08,.6,25],['Laser','square',1.5,2.5,.001,.09,0],['Halo','sine',1,.8,.02,.9,12]];
+const SHAPE=['Ascent','Spiral','Leapfrog','Tidal','Comet'];
+const RH=['xxxxxxxxxxxxxxxx','x.xxx.xxx.xxx.xx','xx.xx.xx.xx.xx.x','x..x..x.x..x..x.','x.x.xx.x.x.xx.x.'];
+const K={Tempo:[120,210,148],Rate:[0,2,1],Gate:[.2,3,1],'LFO rate':[.05,8,.3],'LFO depth':[0,1,.4],Intensity:[0,1,.5],Depth:[0,1,.5],Prism:[0,1,.35],Chaos:[0,1,.1],Shutter:[0,1,0],Retrigger:[0,1,.1],Randomizer:[0,99,0],Volume:[0,1,.7]},V={},draw={};
+for(const [n,[a,b,d]] of Object.entries(K)){V[n]=d;const w=document.createElement('div');w.innerHTML='<div class="k" tabindex="0" role="slider" aria-label="'+n+'"><i></i></div>'+n+'<br><b></b>';$('knobs').append(w);const k=w.firstChild;
+draw[n]=()=>{k.firstChild.style.transform='rotate('+((V[n]-a)/(b-a)*270-135)+'deg)';k.setAttribute('aria-valuenow',V[n].toFixed(2));w.lastChild.textContent=n=='Rate'?['1/8','1/16','1/32'][Math.round(V[n])]:b>9?Math.round(V[n]):V[n].toFixed(2)};
+const set=v=>{const old=Math.round(V[n]);V[n]=Math.min(b,Math.max(a,v));draw[n]();if(n=='Randomizer'&&Math.round(V[n])!=old)compose();apply()};let y;
+k.onpointerdown=e=>{y=e.clientY;k.setPointerCapture(e.pointerId)};k.onpointermove=e=>{if(k.hasPointerCapture(e.pointerId)){set(V[n]+(y-e.clientY)*(b-a)/150);y=e.clientY}};
+k.onkeydown=e=>{const s={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(s){e.preventDefault();set(V[n]+s*(b>9?1:(b-a)/40))}};draw[n]()}
+let pre=0,mel=[],step=0,next=0,playing=0,fly=0,ac,N,trail=[];
+const names=Object.keys(SC);
+function compose(){let s=(pre*977+Math.round(V.Randomizer)*131+17)%2147483647;const r=()=>(s=s*16807%2147483647)/2147483647;r();r();
+const sh=pre/10|0,len=SC[$('sc').value].length,motif=[...Array(8)].map(()=>r()*7|0),prog=[0,...[1,2,3].map(()=>r()*len|0)];mel=[];
+for(let bar=0;bar<32;bar++){const sec=bar>>2,root=prog[(bar+(sec>3?sec:0))%4],lift=[0,0,2,4,7,4,9,2][sec];if(bar%8==0)motif[r()*8|0]=r()*9|0;
+for(let i=0;i<16;i++){const m=motif[i%8];const d=[(i%8)*2+m%2,Math.round(5+5*Math.sin((bar*16+i)*.45))+(m%3),((i*3)%7)+(i%2)*len,Math.round(Math.abs((i+bar*3)%14-7))+m%2*2,(i<8?m+i:len*2-i+m)][sh];
+mel.push({d:root+d+lift,on:RH[(pre%10+sh+(sec%2))%5][i]=='x'&&!(bar%8==7&&i>11&&r()<.5)})}}}
+function init(){if(ac){ac.resume();return}ac=new(window.AudioContext||window.webkitAudioContext)();N={in:ac.createGain(),f:ac.createBiquadFilter(),sh:ac.createGain(),d:ac.createDelay(2),fb:ac.createGain(),wet:ac.createGain(),rev:ac.createConvolver(),vol:ac.createGain(),comp:ac.createDynamicsCompressor(),lfo:ac.createOscillator(),amt:ac.createGain()};
+const b=ac.createBuffer(2,ac.sampleRate*4,ac.sampleRate);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3)*.3}N.rev.buffer=b;
+N.in.connect(N.f).connect(N.sh).connect(N.vol);N.sh.connect(N.d).connect(N.fb).connect(N.d);N.d.connect(N.wet);N.sh.connect(N.rev).connect(N.wet);N.wet.connect(N.vol);N.vol.connect(N.comp).connect(ac.destination);N.lfo.connect(N.amt).connect(N.f.frequency);N.lfo.start();apply();setInterval(tick,25)}
+function apply(){if(!ac)return;const c=800+V.Intensity*8000;N.f.frequency.value=c;N.f.Q.value=1+V.Intensity*6;N.lfo.frequency.value=V['LFO rate'];N.amt.gain.value=V['LFO depth']*c*.8;N.d.delayTime.value=45/V.Tempo;N.fb.gain.value=.25+V.Depth*.45;N.wet.gain.value=V.Depth;N.vol.gain.value=V.Volume*.7}
+function note(t,f,len,pan,vol){const [,w,ratio,fm,att,tail,det]=SND[pre%10],g=ac.createGain(),p=ac.createStereoPanner(),end=t+att+len+tail*V.Gate;p.pan.value=pan;
+g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+att);g.gain.exponentialRampToValueAtTime(.001,end);g.connect(p).connect(N.in);
+for(const x of det?[-det,det]:[0]){const o=ac.createOscillator();o.type=w;o.frequency.value=f;o.detune.value=x;o.connect(g);o.start(t);o.stop(end);
+if(fm){const m=ac.createOscillator(),mg=ac.createGain();m.frequency.value=f*ratio;mg.gain.setValueAtTime(f*fm*(.3+V.Intensity),t);mg.gain.exponentialRampToValueAtTime(1,end);m.connect(mg).connect(o.frequency);m.start(t);m.stop(end)}}}
+function tick(){if(!playing)return;if(next<ac.currentTime)next=ac.currentTime+.02;while(next<ac.currentTime+.12){const i=step%mel.length,m=mel[i],s=SC[$('sc').value],d=[30,15,7.5][Math.round(V.Rate)]/V.Tempo,c=V.Chaos;
+N.sh.gain.setValueAtTime(1,next);if(V.Shutter)N.sh.gain.setValueAtTime(1-V.Shutter,next+d*.5);
+if(m.on||Math.random()<c*.3){let deg=m.d+(Math.random()<c*.5?I(7)-3:0);const semi=s[deg%s.length<0?deg%s.length+s.length:deg%s.length]+12*Math.floor(deg/s.length),oct=(pre%3==2?1:0)+(fly?1:0)+(Math.random()<c*.2?1:0);
+const f=220*Math.pow(2,(semi+ +$('tr').value+12*oct)/12),n=Math.random()<V.Retrigger*.6?3:1,pan=Math.sin(i*.2)*.7;
+for(let r=0;r<n;r++)note(next+r*d/n,f,d*V.Gate/n*.6,pan,.16);if(V.Prism){note(next,f*1.5,d*V.Gate*.6,-pan,V.Prism*.07);note(next+d/2,f*2,d*.4,pan*-.5,V.Prism*.06)}
+const y=deg;setTimeout(()=>trail.push({y,x:470,pan}),(next-ac.currentTime)*1000)}
+next+=d;step++}}
+function go(on){init();playing=on;$('play').textContent=on?'Land':'Take off';$('play').classList.toggle('on',!!on)}
+$('pre').innerHTML=[...Array(50)].map((_,i)=>'<option value="'+i+'">'+(i+1)+'. '+SND[i%10][0]+' '+SHAPE[i/10|0]+'</option>').join('');
+$('sc').innerHTML=names.map(n=>'<option>'+n+'</option>').join('');
+const KEYS='A A# B C C# D D# E F F# G G#'.split(' ');
+$('tr').innerHTML=[...Array(25)].map((_,i)=>{const t=i-12;return '<option value="'+t+'">'+KEYS[(t+12)%12]+' ('+(t>0?'+':'')+t+')</option>'}).join('');$('tr').value=0;
+function load(i){pre=i;$('pre').value=i;$('sc').value=names[(i*3+(i/10|0))%names.length];V.Tempo=132+(i*17)%56;V.Rate=i%7==4?0:1;draw.Tempo();draw.Rate();compose();apply()}
+$('pre').onchange=e=>load(+e.target.value);$('sc').onchange=compose;$('play').onclick=()=>go(!playing);
+$('new').onclick=()=>{V.Randomizer=(Math.round(V.Randomizer)+1+I(98))%100;draw.Randomizer();compose()};
+$('sur').onclick=()=>{fly=1;V.Randomizer=I(100);draw.Randomizer();load(I(50));$('sc').value=['Lydian','Phrygian dominant','Dorian','Hirajoshi'][I(4)];for(const [n,v] of [['Depth',.8],['Prism',.7],['LFO depth',.7],['LFO rate',.12],['Gate',1.8],['Chaos',.15+Math.random()*.25]]){V[n]=v;draw[n]()}compose();apply();go(1)};
+const x=$('cv').getContext('2d'),stars=[...Array(90)].map(()=>[Math.random()*6.28,Math.random()]),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+function frame(){x.clearRect(0,0,600,440);x.strokeStyle='#fff';x.fillStyle='#fff';
+for(const s of stars){const r=s[1]*s[1]*420;if(!still)s[1]=(s[1]+(playing?.006:.001))%1;x.lineWidth=s[1]*3;x.beginPath();x.moveTo(300+Math.cos(s[0])*r,200+Math.sin(s[0])*r);x.lineTo(300+Math.cos(s[0])*r*1.08+1,200+Math.sin(s[0])*r*1.08);x.stroke()}
+trail=trail.filter(t=>t.x>-20);x.shadowColor='#fff';x.shadowBlur=20;let last;
+for(const t of trail){const y=370-t.y*13;x.lineWidth=2;if(last){x.beginPath();x.moveTo(last[0],last[1]);x.lineTo(t.x,y);x.stroke()}x.beginPath();x.arc(t.x,y,5+(t.x>440?5:0),0,7);x.fill();last=[t.x,y];t.x-=4}
+x.shadowBlur=0;x.fillStyle='#4a1c00';x.font='800 20px Exo 2';x.fillText('Bar '+(mel.length?(step>>4)%32+1:1)+' of 32',20,425);x.fillRect(200,415,((step%512)/512)*380,6);requestAnimationFrame(frame)}
+load(0);frame();
+</script></body></html>
